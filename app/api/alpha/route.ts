@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 const execAsync = promisify(exec);
 
 const SYSTEM_PROMPT =
-  "You are a Quant Dev. Translate the user's trading idea into a concise, single-line Pandas mathematical expression that evaluates to a boolean Series. Assume the dataframe is named df with columns Open, High, Low, Close, Volume. Output ONLY the raw Python string, nothing else.";
+  "You are a Quant Dev. Translate the user's idea into a single-line Pandas expression that evaluates to 1 for Long, -1 for Short, and 0 for Flat. You can use np.where(). Assume the dataframe is named df with columns Open, High, Low, Close, Volume. Output ONLY the raw Python string.";
 
 function normalizeExpression(raw: string): string {
   return raw

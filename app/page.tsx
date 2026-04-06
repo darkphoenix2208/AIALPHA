@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { Loader2, TerminalSquare } from "lucide-react";
 import {
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -14,7 +15,8 @@ import {
 
 type EquityPoint = {
   date: string;
-  equity: number;
+  strategy_equity: number;
+  benchmark_equity: number;
 };
 
 type ApiResponse = {
@@ -23,6 +25,8 @@ type ApiResponse = {
     sharpe_ratio: number;
     max_drawdown_pct: number;
     total_return_pct: number;
+    benchmark_return: number;
+    alpha: number;
     trade_count: number;
     win_rate: number;
   };
@@ -99,7 +103,7 @@ export default function Home() {
             </h1>
           </div>
           <p className="mt-2 text-sm text-zinc-400">
-            Convert plain-English trade concepts into executable signal logic and backtest on AAPL.
+            Convert plain-English trade concepts into executable long/short signal logic and backtest on {ticker}.
           </p>
         </header>
 
@@ -185,7 +189,7 @@ export default function Home() {
               </pre>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
               <div className="rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
                 <p className="text-xs uppercase tracking-widest text-zinc-500">Sharpe Ratio</p>
                 <p className="mt-1 text-2xl font-semibold text-cyan-300">
@@ -196,6 +200,22 @@ export default function Home() {
                 <p className="text-xs uppercase tracking-widest text-zinc-500">Total Return</p>
                 <p className="mt-1 text-2xl font-semibold text-emerald-300">
                   {formatPct(result.metrics.total_return_pct)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
+                <p className="text-xs uppercase tracking-widest text-zinc-500">Buy & Hold (Benchmark)</p>
+                <p className="mt-1 text-2xl font-semibold text-zinc-300">
+                  {formatPct(result.metrics.benchmark_return)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
+                <p className="text-xs uppercase tracking-widest text-zinc-500">Alpha</p>
+                <p
+                  className={`mt-1 text-2xl font-semibold ${
+                    result.metrics.alpha >= 0 ? "text-emerald-300" : "text-rose-300"
+                  }`}
+                >
+                  {formatPct(result.metrics.alpha)}
                 </p>
               </div>
               <div className="rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
@@ -228,10 +248,22 @@ export default function Home() {
                     contentStyle={{ backgroundColor: "#0b1220", border: "1px solid #334155" }}
                     labelStyle={{ color: "#cbd5e1" }}
                   />
+                  <Legend />
                   <Line
                     type="monotone"
-                    dataKey="equity"
+                    dataKey="strategy_equity"
+                    name="Strategy"
                     stroke="#22d3ee"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="benchmark_equity"
+                    name="Benchmark"
+                    stroke="#e5e7eb"
+                    strokeOpacity={0.65}
                     strokeWidth={2}
                     dot={false}
                     isAnimationActive={false}

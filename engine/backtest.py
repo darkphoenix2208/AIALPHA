@@ -3,7 +3,7 @@ import json
 import math
 import sys
 from datetime import datetime
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import numpy as np
 import pandas as pd
@@ -75,13 +75,21 @@ def safe_eval_signal(expression: str, df: pd.DataFrame) -> pd.Series:
     compiled = compile(parsed, "<alpha_expression>", "eval")
     result = eval(compiled, {"__builtins__": {}}, {"df": df, "np": np, "pd": pd})
 
-    if not isinstance(result, pd.Series):
-        raise ValueError("Expression must evaluate to a pandas Series.")
+    if isinstance(result, pd.Series):
+        raw_signal = result
+    elif isinstance(result, np.ndarray):
+        raw_signal = pd.Series(result, index=df.index)
+    elif isinstance(result, list):
+        raw_signal = pd.Series(result, index=df.index)
+    else:
+        raise ValueError("Expression must evaluate to a pandas Series/array/list of signals.")
 
-    if len(result) != len(df):
+    if len(raw_signal) != len(df):
         raise ValueError("Signal length does not match dataframe length.")
 
-    signal = result.astype(bool).fillna(False)
+    signal = pd.to_numeric(raw_signal, errors="coerce").fillna(0.0)
+    signal = signal.round().clip(-1, 1)
+    signal = signal.astype(float)
     signal.index = df.index
     return signal
 
@@ -93,31 +101,32 @@ def _parse_iso_date(value: str) -> datetime:
         raise ValueError(f"Invalid date '{value}'. Expected format YYYY-MM-DD.") from exc
 
 
-def _compute_trade_pnls(strategy_return: pd.Series, signal: pd.Series) -> List[float]:
+def _compute_trade_pnls(strategy_return: pd.Series, position: pd.Series) -> List[float]:
     """
     Computes per-trade PnL using the already cost-adjusted strategy_return series.
-    A trade is opened when signal flips False->True and closed when it flips True->False.
+    position should be the shifted signal used to generate daily strategy returns.
     """
-    signal_bool = signal.astype(bool).fillna(False)
-    changes = signal_bool.astype(int).diff().fillna(0)
-    entry_idx = set(strategy_return.index[changes == 1])
-    exit_idx = set(strategy_return.index[changes == -1])
-
     trade_pnls: List[float] = []
     in_trade = False
+    current_pos = 0.0
     gross = 1.0
 
     for idx, r in strategy_return.items():
-        if idx in entry_idx and not in_trade:
+        pos = float(position.loc[idx])
+
+        if in_trade and pos != current_pos:
+            trade_pnls.append(gross - 1.0)
+            in_trade = False
+            current_pos = 0.0
+            gross = 1.0
+
+        if (not in_trade) and pos != 0.0:
             in_trade = True
+            current_pos = pos
             gross = 1.0
 
         if in_trade:
             gross *= float(1.0 + r)
-
-        if idx in exit_idx and in_trade:
-            trade_pnls.append(gross - 1.0)
-            in_trade = False
 
     if in_trade:
         trade_pnls.append(gross - 1.0)
@@ -131,29 +140,37 @@ def compute_metrics(df: pd.DataFrame, expression: str, transaction_cost: float =
 
     df["MarketReturn"] = df["Close"].pct_change().fillna(0.0)
     df["Trades"] = df["Signal"].astype(int).diff().abs().fillna(0.0)
+    df["Position"] = df["Signal"].shift(1).fillna(0.0).astype(float)
 
-    df["StrategyReturn"] = df["Signal"].shift(1).fillna(False).astype(float) * df["MarketReturn"]
+    df["StrategyReturn"] = df["Position"] * df["MarketReturn"]
     df["StrategyReturn"] = df["StrategyReturn"] - (transaction_cost * df["Trades"])
 
-    equity_curve = (1.0 + df["StrategyReturn"]).cumprod()
-    rolling_peak = equity_curve.cummax()
-    drawdown = (equity_curve / rolling_peak) - 1.0
+    strategy_equity = (1.0 + df["StrategyReturn"]).cumprod()
+    benchmark_equity = (1.0 + df["MarketReturn"]).cumprod()
+    rolling_peak = strategy_equity.cummax()
+    drawdown = (strategy_equity / rolling_peak) - 1.0
 
     ret_std = float(df["StrategyReturn"].std())
     sharpe = 0.0 if ret_std == 0.0 else float((df["StrategyReturn"].mean() / ret_std) * math.sqrt(252))
     max_drawdown_pct = float(drawdown.min() * 100.0)
-    total_return_pct = float((equity_curve.iloc[-1] - 1.0) * 100.0)
+    total_return_pct = float((strategy_equity.iloc[-1] - 1.0) * 100.0)
+    benchmark_return = float((benchmark_equity.iloc[-1] - 1.0) * 100.0)
+    alpha = float(total_return_pct - benchmark_return)
 
     trade_count = int(df["Trades"].sum())
-    trade_pnls = _compute_trade_pnls(df["StrategyReturn"], df["Signal"])
+    trade_pnls = _compute_trade_pnls(df["StrategyReturn"], df["Position"])
     win_rate = 0.0
     if trade_pnls:
         wins = sum(1 for pnl in trade_pnls if pnl > 0.0)
         win_rate = float((wins / len(trade_pnls)) * 100.0)
 
     curve_points = [
-        {"date": idx.strftime("%Y-%m-%d"), "equity": float(value)}
-        for idx, value in equity_curve.items()
+        {
+            "date": idx.strftime("%Y-%m-%d"),
+            "strategy_equity": float(strategy_equity.loc[idx]),
+            "benchmark_equity": float(benchmark_equity.loc[idx]),
+        }
+        for idx in strategy_equity.index
     ]
 
     return {
@@ -162,6 +179,8 @@ def compute_metrics(df: pd.DataFrame, expression: str, transaction_cost: float =
             "sharpe_ratio": sharpe,
             "max_drawdown_pct": max_drawdown_pct,
             "total_return_pct": total_return_pct,
+            "benchmark_return": benchmark_return,
+            "alpha": alpha,
             "trade_count": trade_count,
             "win_rate": win_rate,
         },
