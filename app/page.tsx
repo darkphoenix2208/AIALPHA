@@ -1,64 +1,181 @@
-import Image from "next/image";
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+import { Loader2, TerminalSquare } from "lucide-react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+type EquityPoint = {
+  date: string;
+  equity: number;
+};
+
+type ApiResponse = {
+  generated_expression?: string;
+  metrics?: {
+    sharpe_ratio: number;
+    max_drawdown_pct: number;
+    total_return_pct: number;
+  };
+  equity_curve?: EquityPoint[];
+  error?: string;
+  details?: string;
+};
+
+function formatPct(value: number): string {
+  return `${value.toFixed(2)}%`;
+}
+
+function formatNumber(value: number): string {
+  return value.toFixed(2);
+}
 
 export default function Home() {
+  const [idea, setIdea] = useState(
+    "Go long when close is above a 20-day moving average and volume is above the 10-day average.",
+  );
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ApiResponse | null>(null);
+
+  const chartData = useMemo(() => result?.equity_curve ?? [], [result]);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/alpha", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idea }),
+      });
+
+      const payload = (await response.json()) as ApiResponse;
+
+      if (!response.ok || payload.error) {
+        const message = payload.error ?? "Unknown API error";
+        const details = payload.details ? ` ${payload.details}` : "";
+        throw new Error(`${message}${details}`);
+      }
+
+      setResult(payload);
+    } catch (submitError: any) {
+      setResult(null);
+      setError(submitError?.message || "Failed to generate alpha.");
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="min-h-screen bg-[#06080d] text-zinc-100">
+      <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8">
+        <header className="rounded-2xl border border-cyan-500/30 bg-[#0b1020]/80 p-6 shadow-[0_0_50px_-20px_rgba(34,211,238,0.6)]">
+          <div className="flex items-center gap-3">
+            <TerminalSquare className="h-7 w-7 text-cyan-400" />
+            <h1 className="text-2xl font-semibold tracking-tight text-cyan-300">
+              AI Alpha Generation Engine
+            </h1>
+          </div>
+          <p className="mt-2 text-sm text-zinc-400">
+            Convert plain-English trade concepts into executable signal logic and backtest on AAPL.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
+        </header>
+
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-6">
+          <form onSubmit={onSubmit} className="space-y-4">
+            <label htmlFor="idea" className="block text-sm font-medium text-zinc-300">
+              Trading idea
+            </label>
+            <textarea
+              id="idea"
+              className="h-36 w-full resize-none rounded-xl border border-zinc-700 bg-[#0a0d14] px-4 py-3 text-sm text-zinc-100 outline-none ring-cyan-500/30 transition focus:ring-2"
+              value={idea}
+              onChange={(event) => setIdea(event.target.value)}
+              placeholder="Describe your alpha hypothesis..."
+              required
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-zinc-900 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isLoading ? "Running..." : "Generate & Backtest"}
+            </button>
+          </form>
+        </section>
+
+        {error && (
+          <section className="rounded-2xl border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-300">
+            {error}
+          </section>
+        )}
+
+        {result?.generated_expression && result.metrics && (
+          <section className="space-y-6 rounded-2xl border border-zinc-800 bg-zinc-950/80 p-6">
+            <div>
+              <h2 className="mb-2 text-sm font-medium uppercase tracking-wider text-zinc-400">
+                Generated Python Signal
+              </h2>
+              <pre className="overflow-x-auto rounded-xl border border-zinc-700 bg-[#0a0d14] p-4 text-sm text-cyan-300">
+                {result.generated_expression}
+              </pre>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
+                <p className="text-xs uppercase tracking-widest text-zinc-500">Sharpe Ratio</p>
+                <p className="mt-1 text-2xl font-semibold text-cyan-300">
+                  {formatNumber(result.metrics.sharpe_ratio)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
+                <p className="text-xs uppercase tracking-widest text-zinc-500">Total Return</p>
+                <p className="mt-1 text-2xl font-semibold text-emerald-300">
+                  {formatPct(result.metrics.total_return_pct)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
+                <p className="text-xs uppercase tracking-widest text-zinc-500">Max Drawdown</p>
+                <p className="mt-1 text-2xl font-semibold text-rose-300">
+                  {formatPct(result.metrics.max_drawdown_pct)}
+                </p>
+              </div>
+            </div>
+
+            <div className="h-[320px] w-full rounded-xl border border-zinc-800 bg-[#0a0d14] p-4">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+                  <XAxis dataKey="date" stroke="#94a3b8" tick={{ fontSize: 12 }} minTickGap={30} />
+                  <YAxis stroke="#94a3b8" tick={{ fontSize: 12 }} domain={["auto", "auto"]} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: "#0b1220", border: "1px solid #334155" }}
+                    labelStyle={{ color: "#cbd5e1" }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="equity"
+                    stroke="#22d3ee"
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );
