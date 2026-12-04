@@ -8,6 +8,11 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+if __package__:
+    from .execution import turnover_costs
+else:
+    from execution import turnover_costs
+
 
 ALLOWED_AST_NODES = (
     ast.Expression,
@@ -85,12 +90,15 @@ def safe_eval_signal(expression: str, df: pd.DataFrame) -> pd.Series:
     return signal
 
 
-def compute_metrics(df: pd.DataFrame, expression: str) -> Dict[str, Any]:
+def compute_metrics(df: pd.DataFrame, expression: str, cost_bps: float = 0.0) -> Dict[str, Any]:
     df = df.copy()
     df["Signal"] = safe_eval_signal(expression, df)
 
     df["MarketReturn"] = df["Close"].pct_change().fillna(0.0)
-    df["StrategyReturn"] = df["Signal"].shift(1).fillna(False).astype(float) * df["MarketReturn"]
+    positions = df["Signal"].shift(1).fillna(False).astype(float)
+    costs = turnover_costs(positions, cost_bps)
+    df["StrategyReturn"] = positions * df["MarketReturn"] - costs
+    benchmark_return = ((1.0 + df["MarketReturn"]).prod() - 1.0) * 100.0
 
     equity_curve = (1.0 + df["StrategyReturn"]).cumprod()
     rolling_peak = equity_curve.cummax()
@@ -112,6 +120,8 @@ def compute_metrics(df: pd.DataFrame, expression: str) -> Dict[str, Any]:
             "sharpe_ratio": sharpe,
             "max_drawdown_pct": max_drawdown_pct,
             "total_return_pct": total_return_pct,
+            "buy_and_hold_return_pct": float(benchmark_return),
+            "cost_bps": cost_bps,
         },
         "equity_curve": curve_points,
     }
@@ -144,8 +154,9 @@ def main() -> None:
         sys.exit(1)
 
     try:
+        cost_bps = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
         df = load_data()
-        result = compute_metrics(df, expression)
+        result = compute_metrics(df, expression, cost_bps)
         print(json.dumps(result))
     except Exception as exc:
         print_error(str(exc), expression)
